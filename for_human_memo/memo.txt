@@ -1,0 +1,75 @@
+パスワード管理用のAPIを作成
+
+DBはPostgreSQLで、既存で、レイアウトは以下
+
+create schema psinfo;
+
+-- パスワード管理TBL
+create table psinfo.master (
+    id            serial  primary key,
+    title         text    not null,          -- タイトル
+    userword      text    not null,          -- ユーザ名
+    psword        text    not null,          -- パスワード（複数行も可）
+    site          text,                      -- サイトのURL
+    memo          text,                      -- メモ
+    deleted_count int     not null default 0 --削除状態を表す値
+);
+alter table psinfo.master add constraint uq_master_title unique (title, deleted_count);
+
+-- deteled count の使い方
+-- 0: 削除されていない状態
+-- 1以上: 削除されている状態
+-- 削除時、deleted_countに1以上の値を設定する。同一titleで1以上の値が既に存在する場合には、1以上で重複しない最小値で更新する。
+
+
+DBの接続先は、.envで作成して。
+初期値は、
+Server: localhost
+Database: tamtdb
+Port: 5432
+Username: tamtuser
+Password: TAMTTAMT
+にして
+
+
+pythonで、型ヒント句付けて
+fastapiで作成。
+
+クリーンアーキテクチャを採用
+コントローラ層、ユースケース層、ドメイン層、インフラストラクチャ層を作成
+
+1) ユーザ名、パスワードの登録
+
+2) ユーザ名、パスワードの編集
+
+3) ユーザ名、パスワードの削除（処理としては論理削除）
+
+4) 一覧取得（全件取得、検索取得）
+
+
+FastAPIの使い方等をREADME.mdで出力して。
+DB、APIの仕様を、他の生成AIが理解できるように、API_DB_SPEC.mdで出力して。
+
+*.mdは、すべて、日本語で出力して。
+
+
+
+－－－
+
+ドメインでは、DBを意識させたくない。DBでのテーブル構造は知らず、業務ロジックとして管理する情報だけ意識する。
+
+DBのテーブル定義や各項目の型は、インフラストラクチャ層でもつ。
+DBとのアクセスもインフラストラクチャ層に書く。
+
+ユースケースでは、インフラストラクチャ層の呼び出しや、ドメイン層の呼び出しを書く。
+
+これに基づいて、修正して。
+
+－－－
+
+DBのidという項目は、ユーザやビジネスロジックでは意識しないハズです。
+フロントエンドに渡さないし、フロントエンドからも貰わないはずです。
+
+ビジネスロジックは、ドメイン層にもたせてください。
+ユースケースから、必要なインフラ層を呼び出して、それをドメイン層のデータに変換して、ドメイン層を呼び出すという形にしてください。
+
