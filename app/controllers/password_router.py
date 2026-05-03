@@ -5,6 +5,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.deps import get_current_account_id
 from app.controllers.schemas.password_schema import (
     ErrorResponse,
     PasswordCreateRequest,
@@ -56,9 +57,10 @@ def _entry_to_response(entry: PasswordEntry) -> PasswordResponse:
 def create_password(
     body: PasswordCreateRequest,
     db: Session = Depends(get_db),
+    aid: int = Depends(get_current_account_id),
 ) -> PasswordResponse:
     """新しいパスワードエントリを登録します。"""
-    use_case = CreatePasswordUseCase(PasswordRepositoryImpl(db))
+    use_case = CreatePasswordUseCase(PasswordRepositoryImpl(db, aid))
     try:
         entry = use_case.execute(
             CreatePasswordInput(
@@ -91,13 +93,14 @@ def update_password(
     title: str,                   # パスパラメータ: 更新対象の現在のタイトル（URL エンコード対応）
     body: PasswordUpdateRequest,
     db: Session = Depends(get_db),
+    aid: int = Depends(get_current_account_id),
 ) -> PasswordResponse:
     """指定タイトルのパスワードエントリを更新します。
 
     title にはURLエンコードされた現在のタイトルを指定します（例: "My Entry" → "My%20Entry"）。
     ボディの title フィールドで更新後のタイトルを指定します。
     """
-    use_case = UpdatePasswordUseCase(PasswordRepositoryImpl(db))
+    use_case = UpdatePasswordUseCase(PasswordRepositoryImpl(db, aid))
     try:
         entry = use_case.execute(
             UpdatePasswordInput(
@@ -130,9 +133,10 @@ def update_password(
 def delete_password(
     title: str,
     db: Session = Depends(get_db),
+    aid: int = Depends(get_current_account_id),
 ) -> PasswordResponse:
     """指定タイトルのパスワードエントリを削除します。"""
-    use_case = DeletePasswordUseCase(PasswordRepositoryImpl(db))
+    use_case = DeletePasswordUseCase(PasswordRepositoryImpl(db, aid))
     try:
         entry = use_case.execute(title)
     except ValueError as e:
@@ -152,9 +156,10 @@ def list_passwords(
         description="検索キーワード（タイトル・ユーザ名・サイト・メモを対象）",
     ),
     db: Session = Depends(get_db),
+    aid: int = Depends(get_current_account_id),
 ) -> PasswordListResponse:
     """有効なパスワードエントリ一覧を取得します。keyword を指定すると絞り込み検索を行います。"""
-    use_case = GetPasswordsUseCase(PasswordRepositoryImpl(db))
+    use_case = GetPasswordsUseCase(PasswordRepositoryImpl(db, aid))
     entries = use_case.execute_search(keyword) if keyword else use_case.execute_all()
     items = [_entry_to_response(e) for e in entries]
     return PasswordListResponse(total=len(items), items=items)
@@ -169,9 +174,10 @@ def list_passwords(
 def get_password(
     title: str,
     db: Session = Depends(get_db),
+    aid: int = Depends(get_current_account_id),
 ) -> PasswordResponse:
     """指定タイトルのパスワードエントリを取得します。"""
-    use_case = GetPasswordsUseCase(PasswordRepositoryImpl(db))
+    use_case = GetPasswordsUseCase(PasswordRepositoryImpl(db, aid))
     entry = use_case.execute_find_by_title(title)
     if entry is None:
         raise HTTPException(

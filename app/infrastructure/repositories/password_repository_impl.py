@@ -1,6 +1,7 @@
 # インフラストラクチャ層 - リポジトリ実装（PostgreSQL）
 # PasswordRepository インターフェースの具体的な DB 操作実装。
-# title を業務キーとして操作し、DB の id / deleted_count はここにだけ存在を知らせる。
+# title を業務キーとして操作し、DB の id / deleted_count / aid はここにだけ存在を知らせる。
+# aid はリポジトリ生成時に固定し、当該アカウントの行のみを対象とする。
 # 上位層（ドメイン・ユースケース・コントローラ）は id / deleted_count を一切知らない。
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -25,10 +26,10 @@ def _to_entity(model: PasswordModel) -> PasswordEntry:
     )
 
 
-def _next_deleted_count(db: Session, title: str) -> int:
-    """同一タイトルの論理削除済みレコードと重複しない、1 以上の最小整数を返す
+def _next_deleted_count(db: Session, aid: int, title: str) -> int:
+    """同一アカウント・同一タイトルの論理削除済みと重複しない、1 以上の最小整数を返す
 
-    uq_master_title 制約（title, deleted_count の複合ユニーク）に違反しないための
+    uq_master_title 制約（aid, title, deleted_count の複合ユニーク）に違反しないための
     値算出ロジック。deleted_count の概念はこの関数とその呼び出し元にのみ存在する。
 
     例: 既存の deleted_count が {1, 3} の場合 → 2 を返す
@@ -36,6 +37,7 @@ def _next_deleted_count(db: Session, title: str) -> int:
     rows = (
         db.query(PasswordModel.deleted_count)
         .filter(
+            PasswordModel.aid == aid,
             PasswordModel.title == title,
             PasswordModel.deleted_count > 0,
         )
@@ -51,12 +53,14 @@ def _next_deleted_count(db: Session, title: str) -> int:
 class PasswordRepositoryImpl(PasswordRepository):
     """PasswordRepository の PostgreSQL 実装"""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, aid: int) -> None:
         # FastAPI の依存性注入でリクエストごとに生成されたセッションを受け取る
         self._db = db
+        self._aid = aid
 
     def create(self, entry: PasswordEntry) -> PasswordEntry:
         model = PasswordModel(
+            aid=self._aid,
             title=entry.title,
             userword=entry.userword,
             psword=entry.psword,
@@ -75,6 +79,7 @@ class PasswordRepositoryImpl(PasswordRepository):
         model = (
             self._db.query(PasswordModel)
             .filter(
+                PasswordModel.aid == self._aid,
                 PasswordModel.title == current_title,
                 PasswordModel.deleted_count == 0,
             )
@@ -101,6 +106,7 @@ class PasswordRepositoryImpl(PasswordRepository):
         model = (
             self._db.query(PasswordModel)
             .filter(
+                PasswordModel.aid == self._aid,
                 PasswordModel.title == title,
                 PasswordModel.deleted_count == 0,
             )
@@ -112,7 +118,7 @@ class PasswordRepositoryImpl(PasswordRepository):
         # 削除前のエンティティを保持し、削除後のレスポンス用に返す
         deleted_entry = _to_entity(model)
         # 同一タイトルの削除済みレコードと重複しない deleted_count 値を算出してセットする
-        model.deleted_count = _next_deleted_count(self._db, model.title)
+        model.deleted_count = _next_deleted_count(self._db, self._aid, model.title)
         self._db.commit()
         return deleted_entry
 
@@ -121,6 +127,7 @@ class PasswordRepositoryImpl(PasswordRepository):
         model = (
             self._db.query(PasswordModel)
             .filter(
+                PasswordModel.aid == self._aid,
                 PasswordModel.title == title,
                 PasswordModel.deleted_count == 0,
             )
@@ -131,7 +138,10 @@ class PasswordRepositoryImpl(PasswordRepository):
     def find_all(self) -> list[PasswordEntry]:
         models = (
             self._db.query(PasswordModel)
-            .filter(PasswordModel.deleted_count == 0)
+            .filter(
+                PasswordModel.aid == self._aid,
+                PasswordModel.deleted_count == 0,
+            )
             .order_by(PasswordModel.id)  # 登録順（ID昇順）で返す（id はインフラ内部でのみ使用）
             .all()
         )
@@ -142,6 +152,7 @@ class PasswordRepositoryImpl(PasswordRepository):
         models = (
             self._db.query(PasswordModel)
             .filter(
+                PasswordModel.aid == self._aid,
                 PasswordModel.deleted_count == 0,
                 # ilike は PostgreSQL の大文字小文字を区別しない LIKE 検索
                 # title / userword / site / memo のいずれかにキーワードが含まれれば合致
@@ -159,6 +170,7 @@ class PasswordRepositoryImpl(PasswordRepository):
 
     def title_exists(self, title: str, exclude_title: str | None = None) -> bool:
         query = self._db.query(PasswordModel).filter(
+            PasswordModel.aid == self._aid,
             PasswordModel.title == title,
             PasswordModel.deleted_count == 0,
         )

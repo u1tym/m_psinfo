@@ -3,6 +3,7 @@ create schema psinfo;
 -- パスワード管理TBL
 create table psinfo.master (
     id            serial  primary key,
+    aid           int     not null,
     title         text    not null,
     userword      text    not null,
     psword        text    not null,
@@ -10,7 +11,8 @@ create table psinfo.master (
     memo          text,
     deleted_count int     not null default 0
 );
-alter table psinfo.master add constraint uq_master_title unique (title, deleted_count);
+alter table psinfo.master add constraint fk_master_aid foreign key (aid) references public.accounts(id); 
+alter table psinfo.master add constraint uq_master_title unique (aid, title, deleted_count);
 
 -- deteled count の使い方
 -- 0: 削除されていない状態
